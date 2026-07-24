@@ -43,8 +43,8 @@ public class GiteaArtifactManager extends ArtifactManager {
 
     private static final Logger LOGGER = Logger.getLogger(GiteaArtifactManager.class.getName());
 
-    private final transient Run<?, ?> build;
-    private final transient GiteaArtifactManagerFactory config;
+    private final GiteaArtifactManagerFactory config;
+    private transient Run<?, ?> build;
 
     /**
      * @param build  the Jenkins build this manager is bound to
@@ -56,11 +56,13 @@ public class GiteaArtifactManager extends ArtifactManager {
     }
 
     /**
-     * Called when the build is loaded. Required by {@link ArtifactManager}.
+     * Called when the build is loaded from disk.
+     * Restores the transient build reference.
      */
     @Override
     public void onLoad(Run<?, ?> build) {
-        // No-op: the manager is already initialized with a reference to its build
+        this.build = build;
+        GiteaClient.configure(config.getTrustSelfSigned());
     }
 
     /**
@@ -69,7 +71,7 @@ public class GiteaArtifactManager extends ArtifactManager {
      * @return the plain-text token, or {@code null} if not found
      */
     private String resolveToken() {
-        if (config.getCredentialsId() == null) {
+        if (config == null || config.getCredentialsId() == null) {
             LOGGER.warning("No credentialsId configured for Gitea Artifact Manager");
             return null;
         }

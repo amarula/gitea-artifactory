@@ -43,15 +43,17 @@ import java.util.logging.Logger;
  * them locally until requested.
  */
 @SuppressFBWarnings(value = "SE_TRANSIENT_FIELD_NOT_RESTORED",
-        justification = "Fields are restored by Jenkins XStream serialization, not Java serialization")
+        justification = "Build reference is restored from derived fields; config is restored by XStream")
 public class GiteaVirtualFile extends VirtualFile {
 
     private static final long serialVersionUID = 1L;
     private static final Logger LOGGER = Logger.getLogger(GiteaVirtualFile.class.getName());
 
-    private final transient GiteaArtifactManagerFactory config;
+    private final GiteaArtifactManagerFactory config;
     private final transient Run<?, ?> build;
     private final String path;
+    private final String jobName;
+    private final String buildNumber;
 
     /**
      * Creates a virtual file representing a path within a build's artifacts.
@@ -64,6 +66,8 @@ public class GiteaVirtualFile extends VirtualFile {
         this.config = config;
         this.build = build;
         this.path = normalizePath(path);
+        this.jobName = build != null ? build.getParent().getName() : null;
+        this.buildNumber = build != null ? Integer.toString(build.getNumber()) : null;
     }
 
     // ---- path helpers ---------------------------------------------------
@@ -93,7 +97,17 @@ public class GiteaVirtualFile extends VirtualFile {
      * Resolves the sanitized Gitea package name from the Jenkins job name.
      */
     private String resolvePackageName() {
-        return GiteaClient.sanitizePackageName(build.getParent().getName());
+        return GiteaClient.sanitizePackageName(jobName);
+    }
+
+    /**
+     * Returns the build number as a String.
+     */
+    private String packageVersion() {
+        if (build != null) {
+            return Integer.toString(build.getNumber());
+        }
+        return buildNumber != null ? buildNumber : "0";
     }
 
     @Override
@@ -112,10 +126,10 @@ public class GiteaVirtualFile extends VirtualFile {
     public URI toURI() {
         try {
             return new URI("gitea-artifactory", resolvePackageName(),
-                    "/" + build.getNumber() + "/" + path, null);
+                    "/" + packageVersion() + "/" + path, null);
         } catch (URISyntaxException e) {
             return URI.create("gitea-artifactory://" + resolvePackageName()
-                    + "/" + build.getNumber() + "/" + path);
+                    + "/" + packageVersion() + "/" + path);
         }
     }
 
@@ -186,7 +200,7 @@ public class GiteaVirtualFile extends VirtualFile {
             throw new IOException("No API token configured");
         }
         String packageName = resolvePackageName();
-        String packageVersion = Integer.toString(build.getNumber());
+        String packageVersion = packageVersion();
 
         return GiteaClient.contentLength(
                 config.getServerUrl(),
@@ -216,7 +230,7 @@ public class GiteaVirtualFile extends VirtualFile {
             throw new IOException("No API token configured");
         }
         String packageName = resolvePackageName();
-        String packageVersion = Integer.toString(build.getNumber());
+        String packageVersion = packageVersion();
 
         LOGGER.fine("Downloading artifact: " + packageName + "/"
                 + packageVersion + "/" + path);
@@ -238,7 +252,7 @@ public class GiteaVirtualFile extends VirtualFile {
             return new VirtualFile[0];
         }
         String packageName = resolvePackageName();
-        String packageVersion = Integer.toString(build.getNumber());
+        String packageVersion = packageVersion();
 
         List<String> files = GiteaClient.listFiles(
                 config.getServerUrl(),
@@ -290,7 +304,7 @@ public class GiteaVirtualFile extends VirtualFile {
             throw new IOException("No API token configured");
         }
         String packageName = resolvePackageName();
-        String packageVersion = Integer.toString(build.getNumber());
+        String packageVersion = packageVersion();
 
         if (!GiteaClient.exists(
                 config.getServerUrl(),
@@ -304,7 +318,7 @@ public class GiteaVirtualFile extends VirtualFile {
     }
 
     private String resolveToken() {
-        if (config.getCredentialsId() == null) {
+        if (config == null || config.getCredentialsId() == null) {
             return null;
         }
         StringCredentials credential = CredentialsMatchers.firstOrNull(
