@@ -89,6 +89,13 @@ public class GiteaVirtualFile extends VirtualFile {
 
     // ---- VirtualFile API ------------------------------------------------
 
+    /**
+     * Resolves the sanitized Gitea package name from the Jenkins job name.
+     */
+    private String resolvePackageName() {
+        return GiteaClient.sanitizePackageName(build.getParent().getName());
+    }
+
     @Override
     public String getName() {
         if (path.isEmpty()) {
@@ -104,10 +111,10 @@ public class GiteaVirtualFile extends VirtualFile {
     @Override
     public URI toURI() {
         try {
-            return new URI("gitea-artifactory", build.getParent().getName(),
+            return new URI("gitea-artifactory", resolvePackageName(),
                     "/" + build.getNumber() + "/" + path, null);
         } catch (URISyntaxException e) {
-            return URI.create("gitea-artifactory://" + build.getParent().getName()
+            return URI.create("gitea-artifactory://" + resolvePackageName()
                     + "/" + build.getNumber() + "/" + path);
         }
     }
@@ -178,7 +185,7 @@ public class GiteaVirtualFile extends VirtualFile {
         if (token == null) {
             throw new IOException("No API token configured");
         }
-        String packageName = build.getParent().getName();
+        String packageName = resolvePackageName();
         String packageVersion = Integer.toString(build.getNumber());
 
         return GiteaClient.contentLength(
@@ -208,7 +215,7 @@ public class GiteaVirtualFile extends VirtualFile {
         if (token == null) {
             throw new IOException("No API token configured");
         }
-        String packageName = build.getParent().getName();
+        String packageName = resolvePackageName();
         String packageVersion = Integer.toString(build.getNumber());
 
         LOGGER.fine("Downloading artifact: " + packageName + "/"
@@ -230,7 +237,7 @@ public class GiteaVirtualFile extends VirtualFile {
         if (token == null) {
             return new VirtualFile[0];
         }
-        String packageName = build.getParent().getName();
+        String packageName = resolvePackageName();
         String packageVersion = Integer.toString(build.getNumber());
 
         List<String> files = GiteaClient.listFiles(
@@ -282,7 +289,7 @@ public class GiteaVirtualFile extends VirtualFile {
         if (token == null) {
             throw new IOException("No API token configured");
         }
-        String packageName = build.getParent().getName();
+        String packageName = resolvePackageName();
         String packageVersion = Integer.toString(build.getNumber());
 
         if (!GiteaClient.exists(

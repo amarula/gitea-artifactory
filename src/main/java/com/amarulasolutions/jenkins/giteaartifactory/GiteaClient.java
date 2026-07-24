@@ -139,6 +139,22 @@ public final class GiteaClient {
     // ---- public API -----------------------------------------------------
 
     /**
+     * Sanitizes a Jenkins job name into a valid Gitea package name.
+     * <p>
+     * Gitea generic package names must match {@code ^[a-zA-Z0-9._-]+$}.
+     * Any character outside this set is replaced with a hyphen.
+     *
+     * @param name the Jenkins job name (may contain spaces, etc.)
+     * @return a sanitized package name safe for Gitea API URLs
+     */
+    public static String sanitizePackageName(String name) {
+        if (name == null || name.isEmpty()) {
+            return "unnamed";
+        }
+        return name.replaceAll("[^a-zA-Z0-9._-]", "-");
+    }
+
+    /**
      * Uploads a file to the Gitea Generic Package Registry.
      *
      * @param serverUrl    base URL of the Gitea instance

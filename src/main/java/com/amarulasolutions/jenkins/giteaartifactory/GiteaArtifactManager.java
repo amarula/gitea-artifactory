@@ -90,6 +90,13 @@ public class GiteaArtifactManager extends ArtifactManager {
     }
 
     /**
+     * Resolves the sanitized Gitea package name from the Jenkins job name.
+     */
+    private String resolvePackageName() {
+        return GiteaClient.sanitizePackageName(build.getParent().getName());
+    }
+
+    /**
      * Archives artifacts by uploading each matched file to the Gitea
      * Generic Package Registry via HTTP PUT.
      */
@@ -105,7 +112,7 @@ public class GiteaArtifactManager extends ArtifactManager {
             return;
         }
 
-        String packageName = build.getParent().getName();
+        String packageName = resolvePackageName();
         String packageVersion = Integer.toString(build.getNumber());
 
         listener.getLogger().println(
@@ -166,7 +173,7 @@ public class GiteaArtifactManager extends ArtifactManager {
             return false;
         }
 
-        String packageName = build.getParent().getName();
+        String packageName = resolvePackageName();
         String packageVersion = Integer.toString(build.getNumber());
 
         LOGGER.info("Deleting Gitea package: " + config.getOwner()
