@@ -338,7 +338,7 @@ public final class GiteaClient {
                                          String token)
             throws IOException {
 
-        String url = buildBaseUrl(serverUrl, owner, packageName, version);
+        String url = buildFilesUrl(serverUrl, owner, packageName, version);
 
         Request request = new Request.Builder()
                 .url(url)
@@ -459,6 +459,18 @@ public final class GiteaClient {
     private static String buildPackagesUrl(String serverUrl, String owner) {
         return buildServerBase(serverUrl) + "/api/v1/packages/"
                 + urlEncode(owner);
+    }
+
+    /**
+     * Builds the URL for listing files in a package version.
+     * <pre>/api/v1/packages/{owner}/generic/{name}/{version}/files</pre>
+     */
+    private static String buildFilesUrl(String serverUrl, String owner,
+                                        String packageName, String version) {
+        return buildServerBase(serverUrl) + "/api/v1/packages/"
+                + urlEncode(owner) + "/generic/"
+                + urlEncode(packageName) + "/"
+                + urlEncode(version) + "/files";
     }
 
     /**

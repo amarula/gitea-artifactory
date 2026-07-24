@@ -251,11 +251,35 @@ public class GiteaVirtualFile extends VirtualFile {
 
     @Override
     public VirtualFile[] list() throws IOException {
-        // Use locally tracked artifact list instead of querying Gitea's API,
-        // because the generic package API does not support listing files
-        // within a package version via GET.
+        String token = resolveToken();
+        String packageName = resolvePackageName();
+        String packageVersion = packageVersion();
+
+        // Try the Gitea API first — GET /api/v1/packages/{owner}/generic/{name}/{version}/files
+        List<String> files = Collections.emptyList();
+        if (token != null && config != null) {
+            try {
+                files = GiteaClient.listFiles(
+                        config.getServerUrl(),
+                        config.getOwner(),
+                        packageName,
+                        packageVersion,
+                        token
+                );
+            } catch (IOException e) {
+                LOGGER.warning("Failed to list files via Gitea API: " + e.getMessage());
+            }
+        }
+
+        // Fall back to locally tracked files if the API returned nothing
+        if (files.isEmpty() && !allFiles.isEmpty()) {
+            LOGGER.fine("Using locally tracked file list");
+            files = new ArrayList<>(allFiles);
+        }
+
+        // Filter to direct children of this directory
         List<String> entryNames = new ArrayList<>();
-        for (String f : allFiles) {
+        for (String f : files) {
             String normalized = f.replace('\\', '/');
             if (path.isEmpty()) {
                 int slash = normalized.indexOf('/');
