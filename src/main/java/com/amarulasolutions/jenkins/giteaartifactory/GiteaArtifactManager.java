@@ -29,7 +29,9 @@ import org.jenkinsci.plugins.plaincredentials.StringCredentials;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -44,6 +46,7 @@ public class GiteaArtifactManager extends ArtifactManager {
     private static final Logger LOGGER = Logger.getLogger(GiteaArtifactManager.class.getName());
 
     private final GiteaArtifactManagerFactory config;
+    private final Set<String> archivedFiles = new LinkedHashSet<>();
     private transient Run<?, ?> build;
 
     /**
@@ -152,6 +155,7 @@ public class GiteaArtifactManager extends ArtifactManager {
                             file.length()
                     );
                     uploaded++;
+                    archivedFiles.add(relativePath);
                     listener.getLogger().println("  OK: " + relativePath);
                 } catch (IOException e) {
                     listener.error("  FAILED: " + relativePath + " - " + e.getMessage());
@@ -195,7 +199,7 @@ public class GiteaArtifactManager extends ArtifactManager {
      */
     @Override
     public VirtualFile root() {
-        return new GiteaVirtualFile(config, build, "");
+        return new GiteaVirtualFile(config, build, "", archivedFiles);
     }
 
     /**

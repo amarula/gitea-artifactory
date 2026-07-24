@@ -30,7 +30,7 @@ import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.logging.Level;
+import java.util.Set;
 import java.util.logging.Logger;
 
 /**
@@ -54,20 +54,24 @@ public class GiteaVirtualFile extends VirtualFile {
     private final String path;
     private final String jobName;
     private final String buildNumber;
+    private final Set<String> allFiles;
 
     /**
      * Creates a virtual file representing a path within a build's artifacts.
      *
-     * @param config the global Gitea plugin configuration
-     * @param build  the Jenkins build
-     * @param path   the relative path to this file/directory (empty string for root)
+     * @param config   the global Gitea plugin configuration
+     * @param build    the Jenkins build
+     * @param path     the relative path to this file/directory (empty string for root)
+     * @param allFiles the complete set of archived file paths in this build
      */
-    public GiteaVirtualFile(GiteaArtifactManagerFactory config, Run<?, ?> build, String path) {
+    public GiteaVirtualFile(GiteaArtifactManagerFactory config, Run<?, ?> build,
+                            String path, Set<String> allFiles) {
         this.config = config;
         this.build = build;
         this.path = normalizePath(path);
         this.jobName = build != null ? build.getParent().getName() : null;
         this.buildNumber = build != null ? Integer.toString(build.getNumber()) : null;
+        this.allFiles = allFiles != null ? allFiles : Collections.emptySet();
     }
 
     // ---- path helpers ---------------------------------------------------
@@ -140,14 +144,14 @@ public class GiteaVirtualFile extends VirtualFile {
         }
         int lastSlash = path.lastIndexOf('/');
         if (lastSlash < 0) {
-            return new GiteaVirtualFile(config, build, "");
+            return new GiteaVirtualFile(config, build, "", allFiles);
         }
-        return new GiteaVirtualFile(config, build, path.substring(0, lastSlash));
+        return new GiteaVirtualFile(config, build, path.substring(0, lastSlash), allFiles);
     }
 
     @Override
     public VirtualFile child(String name) {
-        return new GiteaVirtualFile(config, build, childPath(name));
+        return new GiteaVirtualFile(config, build, childPath(name), allFiles);
     }
 
     @Override
@@ -247,27 +251,13 @@ public class GiteaVirtualFile extends VirtualFile {
 
     @Override
     public VirtualFile[] list() throws IOException {
-        String token = resolveToken();
-        if (token == null) {
-            return new VirtualFile[0];
-        }
-        String packageName = resolvePackageName();
-        String packageVersion = packageVersion();
-
-        List<String> files = GiteaClient.listFiles(
-                config.getServerUrl(),
-                config.getOwner(),
-                packageName,
-                packageVersion,
-                token
-        );
-
-        // Filter to files under this directory and build child entries
+        // Use locally tracked artifact list instead of querying Gitea's API,
+        // because the generic package API does not support listing files
+        // within a package version via GET.
         List<String> entryNames = new ArrayList<>();
-        for (String f : files) {
+        for (String f : allFiles) {
             String normalized = f.replace('\\', '/');
             if (path.isEmpty()) {
-                // Root: extract top-level names
                 int slash = normalized.indexOf('/');
                 String entry = (slash >= 0) ? normalized.substring(0, slash) : normalized;
                 if (!entryNames.contains(entry)) {
@@ -287,7 +277,7 @@ public class GiteaVirtualFile extends VirtualFile {
         VirtualFile[] result = new VirtualFile[entryNames.size()];
         for (int i = 0; i < entryNames.size(); i++) {
             result[i] = new GiteaVirtualFile(config, build,
-                    childPath(entryNames.get(i)));
+                    childPath(entryNames.get(i)), allFiles);
         }
         return result;
     }

@@ -350,14 +350,25 @@ public final class GiteaClient {
         LOGGER.fine("GET " + url);
         try (Response response = CLIENT.newCall(request).execute()) {
             if (!response.isSuccessful()) {
+                okhttp3.ResponseBody respBody = response.body();
+                String body = respBody != null ? respBody.string() : "(no body)";
+                LOGGER.warning("listFiles failed: HTTP " + response.code()
+                        + " — " + body);
                 return Collections.emptyList();
             }
 
             okhttp3.ResponseBody responseBody = response.body();
             String body = responseBody != null ? responseBody.string() : "[]";
 
-            // Parse the JSON array — each element has a "name" or "path" field
-            return parseFileList(body);
+            LOGGER.fine("listFiles response: " + body);
+
+            // Parse the response — Gitea returns a JSON array of package file objects
+            List<String> files = parseFileList(body);
+            if (files.isEmpty() && !body.equals("[]")) {
+                LOGGER.warning("listFiles: could not extract file names from response: "
+                        + (body.length() > 500 ? body.substring(0, 500) + "..." : body));
+            }
+            return files;
         }
     }
 
