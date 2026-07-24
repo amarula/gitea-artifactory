@@ -1,0 +1,317 @@
+/*
+ * Copyright 2026 Amarula Solutions
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.amarulasolutions.jenkins.giteaartifactory;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import com.cloudbees.plugins.credentials.CredentialsMatchers;
+import com.cloudbees.plugins.credentials.CredentialsProvider;
+import hudson.model.Run;
+import jenkins.model.Jenkins;
+import jenkins.util.VirtualFile;
+import org.jenkinsci.plugins.plaincredentials.StringCredentials;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/**
+ * Virtualized file-system representation of a remote artifact stored in
+ * the Gitea Generic Package Registry.
+ * <p>
+ * Translates Jenkins file-reading methods ({@code open()}, {@code length()},
+ * {@code exists()}) into Gitea REST API calls, allowing the Jenkins UI and
+ * {@code unstash} pipeline steps to access artifacts without downloading
+ * them locally until requested.
+ */
+@SuppressFBWarnings(value = "SE_TRANSIENT_FIELD_NOT_RESTORED",
+        justification = "Fields are restored by Jenkins XStream serialization, not Java serialization")
+public class GiteaVirtualFile extends VirtualFile {
+
+    private static final long serialVersionUID = 1L;
+    private static final Logger LOGGER = Logger.getLogger(GiteaVirtualFile.class.getName());
+
+    private final transient GiteaArtifactManagerFactory config;
+    private final transient Run<?, ?> build;
+    private final String path;
+
+    /**
+     * Creates a virtual file representing a path within a build's artifacts.
+     *
+     * @param config the global Gitea plugin configuration
+     * @param build  the Jenkins build
+     * @param path   the relative path to this file/directory (empty string for root)
+     */
+    public GiteaVirtualFile(GiteaArtifactManagerFactory config, Run<?, ?> build, String path) {
+        this.config = config;
+        this.build = build;
+        this.path = normalizePath(path);
+    }
+
+    // ---- path helpers ---------------------------------------------------
+
+    private static String normalizePath(String p) {
+        if (p == null || p.isEmpty()) {
+            return "";
+        }
+        String normalized = p.replace('\\', '/');
+        // Remove leading slash for relative paths
+        if (normalized.startsWith("/")) {
+            normalized = normalized.substring(1);
+        }
+        return normalized;
+    }
+
+    private String childPath(String name) {
+        if (path.isEmpty()) {
+            return name;
+        }
+        return path + "/" + name;
+    }
+
+    // ---- VirtualFile API ------------------------------------------------
+
+    @Override
+    public String getName() {
+        if (path.isEmpty()) {
+            return "";
+        }
+        int lastSlash = path.lastIndexOf('/');
+        if (lastSlash >= 0) {
+            return path.substring(lastSlash + 1);
+        }
+        return path;
+    }
+
+    @Override
+    public URI toURI() {
+        try {
+            return new URI("gitea-artifactory", build.getParent().getName(),
+                    "/" + build.getNumber() + "/" + path, null);
+        } catch (URISyntaxException e) {
+            return URI.create("gitea-artifactory://" + build.getParent().getName()
+                    + "/" + build.getNumber() + "/" + path);
+        }
+    }
+
+    @Override
+    public VirtualFile getParent() {
+        if (path.isEmpty()) {
+            return this;
+        }
+        int lastSlash = path.lastIndexOf('/');
+        if (lastSlash < 0) {
+            return new GiteaVirtualFile(config, build, "");
+        }
+        return new GiteaVirtualFile(config, build, path.substring(0, lastSlash));
+    }
+
+    @Override
+    public VirtualFile child(String name) {
+        return new GiteaVirtualFile(config, build, childPath(name));
+    }
+
+    @Override
+    public boolean isDirectory() throws IOException {
+        if (path.isEmpty()) {
+            return true;
+        }
+        // For the Gitea generic package API, directories are implicit:
+        // any path that doesn't exist as a file may be a directory prefix
+        try {
+            existsAsFile();
+            // A file exists with this exact path → not a directory
+            return false;
+        } catch (IOException e) {
+            // File doesn't exist → could be a directory prefix
+            return true;
+        }
+    }
+
+    @Override
+    public boolean isFile() throws IOException {
+        if (path.isEmpty()) {
+            return false;
+        }
+        try {
+            existsAsFile();
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean exists() throws IOException {
+        if (path.isEmpty()) {
+            return true; // root always exists
+        }
+        try {
+            existsAsFile();
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    @Override
+    public long length() throws IOException {
+        String token = resolveToken();
+        if (token == null) {
+            throw new IOException("No API token configured");
+        }
+        String packageName = build.getParent().getName();
+        String packageVersion = Integer.toString(build.getNumber());
+
+        return GiteaClient.contentLength(
+                config.getServerUrl(),
+                config.getOwner(),
+                packageName,
+                packageVersion,
+                path,
+                token
+        );
+    }
+
+    @Override
+    public long lastModified() throws IOException {
+        // Gitea generic packages don't expose per-file last-modified timestamps
+        return 0L;
+    }
+
+    @Override
+    public boolean canRead() throws IOException {
+        return exists();
+    }
+
+    @Override
+    public InputStream open() throws IOException {
+        String token = resolveToken();
+        if (token == null) {
+            throw new IOException("No API token configured");
+        }
+        String packageName = build.getParent().getName();
+        String packageVersion = Integer.toString(build.getNumber());
+
+        LOGGER.fine("Downloading artifact: " + packageName + "/"
+                + packageVersion + "/" + path);
+
+        return GiteaClient.download(
+                config.getServerUrl(),
+                config.getOwner(),
+                packageName,
+                packageVersion,
+                path,
+                token
+        );
+    }
+
+    @Override
+    public VirtualFile[] list() throws IOException {
+        String token = resolveToken();
+        if (token == null) {
+            return new VirtualFile[0];
+        }
+        String packageName = build.getParent().getName();
+        String packageVersion = Integer.toString(build.getNumber());
+
+        List<String> files = GiteaClient.listFiles(
+                config.getServerUrl(),
+                config.getOwner(),
+                packageName,
+                packageVersion,
+                token
+        );
+
+        // Filter to files under this directory and build child entries
+        List<String> entryNames = new ArrayList<>();
+        for (String f : files) {
+            String normalized = f.replace('\\', '/');
+            if (path.isEmpty()) {
+                // Root: extract top-level names
+                int slash = normalized.indexOf('/');
+                String entry = (slash >= 0) ? normalized.substring(0, slash) : normalized;
+                if (!entryNames.contains(entry)) {
+                    entryNames.add(entry);
+                }
+            } else if (normalized.startsWith(path + "/")) {
+                String remainder = normalized.substring(path.length() + 1);
+                int slash = remainder.indexOf('/');
+                String entry = (slash >= 0) ? remainder.substring(0, slash) : remainder;
+                if (!entryNames.contains(entry)) {
+                    entryNames.add(entry);
+                }
+            }
+        }
+
+        // Convert to VirtualFile array
+        VirtualFile[] result = new VirtualFile[entryNames.size()];
+        for (int i = 0; i < entryNames.size(); i++) {
+            result[i] = new GiteaVirtualFile(config, build,
+                    childPath(entryNames.get(i)));
+        }
+        return result;
+    }
+
+    // ---- internal helpers -----------------------------------------------
+
+    /**
+     * Checks whether a file physically exists at this path by making an
+     * HTTP HEAD request. Throws IOException if the file doesn't exist.
+     */
+    private void existsAsFile() throws IOException {
+        String token = resolveToken();
+        if (token == null) {
+            throw new IOException("No API token configured");
+        }
+        String packageName = build.getParent().getName();
+        String packageVersion = Integer.toString(build.getNumber());
+
+        if (!GiteaClient.exists(
+                config.getServerUrl(),
+                config.getOwner(),
+                packageName,
+                packageVersion,
+                path,
+                token)) {
+            throw new IOException("File does not exist: " + path);
+        }
+    }
+
+    private String resolveToken() {
+        if (config.getCredentialsId() == null) {
+            return null;
+        }
+        StringCredentials credential = CredentialsMatchers.firstOrNull(
+                CredentialsProvider.lookupCredentials(
+                        StringCredentials.class,
+                        Jenkins.get(),
+                        hudson.security.ACL.SYSTEM,
+                        Collections.emptyList()
+                ),
+                CredentialsMatchers.withId(config.getCredentialsId())
+        );
+        if (credential == null) {
+            return null;
+        }
+        return credential.getSecret().getPlainText();
+    }
+}
