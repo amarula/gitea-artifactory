@@ -51,6 +51,7 @@ public class GiteaArtifactManagerFactory extends ArtifactManagerFactory {
     private String serverUrl;
     private String owner;
     private String credentialsId;
+    private boolean trustSelfSigned;
 
     @DataBoundConstructor
     public GiteaArtifactManagerFactory() {
@@ -83,8 +84,18 @@ public class GiteaArtifactManagerFactory extends ArtifactManagerFactory {
         this.credentialsId = credentialsId;
     }
 
+    public boolean getTrustSelfSigned() {
+        return trustSelfSigned;
+    }
+
+    @DataBoundSetter
+    public void setTrustSelfSigned(boolean trustSelfSigned) {
+        this.trustSelfSigned = trustSelfSigned;
+    }
+
     @Override
     public GiteaArtifactManager managerFor(Run<?, ?> build) {
+        GiteaClient.configure(trustSelfSigned);
         return new GiteaArtifactManager(build, this);
     }
 
@@ -146,7 +157,8 @@ public class GiteaArtifactManagerFactory extends ArtifactManagerFactory {
         public FormValidation doTestConnection(
                 @QueryParameter String serverUrl,
                 @QueryParameter String owner,
-                @QueryParameter String credentialsId) {
+                @QueryParameter String credentialsId,
+                @QueryParameter boolean trustSelfSigned) {
             if (serverUrl == null || serverUrl.trim().isEmpty()) {
                 return FormValidation.error(Messages.GiteaArtifactManagerFactory_ServerUrlRequired());
             }
@@ -175,6 +187,9 @@ public class GiteaArtifactManagerFactory extends ArtifactManagerFactory {
             }
 
             String token = credential.getSecret().getPlainText();
+
+            // Apply trust-self-signed setting before making the API call
+            GiteaClient.configure(trustSelfSigned);
 
             try {
                 String message = GiteaClient.testConnection(

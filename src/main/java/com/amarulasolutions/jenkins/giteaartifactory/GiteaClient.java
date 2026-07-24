@@ -26,11 +26,21 @@ import okio.Source;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.KeyManagementException;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
 import java.util.logging.Logger;
+
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 
 /**
  * HTTP client wrapper for Gitea Generic Package Registry REST API calls.
@@ -50,15 +60,80 @@ public final class GiteaClient {
     private static final MediaType APPLICATION_OCTET_STREAM =
             MediaType.parse("application/octet-stream");
 
-    private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .build();
+    private static volatile OkHttpClient CLIENT = buildDefaultClient();
 
     private GiteaClient() {
         // utility class — no instantiation
+    }
+
+    // ---- configuration ----------------------------------------------------
+
+    /**
+     * (Re)configures the HTTP client for the given SSL trust mode.
+     * <p>
+     * Call this before any API operation to ensure the client matches
+     * the user's "Trust self-signed certificates" setting.
+     *
+     * @param trustSelfSigned if {@code true}, all TLS certificates are
+     *                        accepted (including self-signed and expired)
+     */
+    public static void configure(boolean trustSelfSigned) {
+        if (trustSelfSigned) {
+            CLIENT = buildTrustAllClient();
+            LOGGER.info("GiteaClient configured to trust all SSL certificates");
+        } else {
+            CLIENT = buildDefaultClient();
+        }
+    }
+
+    private static OkHttpClient buildDefaultClient() {
+        return new OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .writeTimeout(60, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build();
+    }
+
+    private static OkHttpClient buildTrustAllClient() {
+        TrustManager[] trustAll = new TrustManager[]{
+                new X509TrustManager() {
+                    @Override
+                    public void checkClientTrusted(X509Certificate[] chain,
+                                                   String authType) {
+                    }
+
+                    @Override
+                    public void checkServerTrusted(X509Certificate[] chain,
+                                                   String authType) {
+                    }
+
+                    @Override
+                    public X509Certificate[] getAcceptedIssuers() {
+                        return new X509Certificate[0];
+                    }
+                }
+        };
+
+        try {
+            SSLContext sslContext = SSLContext.getInstance("TLS");
+            sslContext.init(null, trustAll, new SecureRandom());
+            SSLSocketFactory sslSocketFactory = sslContext.getSocketFactory();
+
+            return new OkHttpClient.Builder()
+                    .connectTimeout(10, TimeUnit.SECONDS)
+                    .readTimeout(60, TimeUnit.SECONDS)
+                    .writeTimeout(60, TimeUnit.SECONDS)
+                    .followRedirects(true)
+                    .sslSocketFactory(sslSocketFactory,
+                            (X509TrustManager) trustAll[0])
+                    .hostnameVerifier((hostname, session) -> true)
+                    .build();
+        } catch (NoSuchAlgorithmException | KeyManagementException e) {
+            LOGGER.log(Level.SEVERE,
+                    "Failed to create trust-all SSL context, falling back to defaults", e);
+            return buildDefaultClient();
+        }
     }
 
     // ---- public API -----------------------------------------------------

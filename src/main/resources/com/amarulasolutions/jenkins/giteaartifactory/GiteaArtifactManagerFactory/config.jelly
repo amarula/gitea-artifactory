@@ -11,10 +11,13 @@
         <f:entry title="${%ApiToken}" field="credentialsId">
             <c:select/>
         </f:entry>
+        <f:entry title="${%TrustSelfSigned}" field="trustSelfSigned">
+            <f:checkbox/>
+        </f:entry>
         <f:validateButton
             title="${%TestConnection}"
             progress="${%TestConnectionProgress}"
             method="testConnection"
-            with="serverUrl,owner,credentialsId" />
+            with="serverUrl,owner,credentialsId,trustSelfSigned" />
     </f:block>
 </j:jelly>
