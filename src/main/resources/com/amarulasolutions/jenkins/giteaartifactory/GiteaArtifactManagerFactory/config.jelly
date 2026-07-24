@@ -11,5 +11,10 @@
         <f:entry title="${%ApiToken}" field="credentialsId">
             <c:select/>
         </f:entry>
+        <f:validateButton
+            title="${%TestConnection}"
+            progress="${%TestConnectionProgress}"
+            method="testConnection"
+            with="serverUrl,owner,credentialsId" />
     </f:block>
 </j:jelly>

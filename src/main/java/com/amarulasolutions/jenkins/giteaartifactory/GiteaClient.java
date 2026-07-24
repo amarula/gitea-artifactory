@@ -270,6 +270,61 @@ public final class GiteaClient {
         }
     }
 
+    /**
+     * Tests connectivity to a Gitea instance by verifying that the server is
+     * reachable, the owner exists, and the token has package read permissions.
+     *
+     * <p>Uses {@code GET /api/v1/packages/{owner}} — a successful response
+     * (200) confirms the connection is valid. The returned string is a
+     * human-readable success message.
+     *
+     * @param serverUrl base URL of the Gitea instance
+     * @param owner     Gitea user or organization
+     * @param token     Gitea personal access token
+     * @return a success message with the package count
+     * @throws IOException with a descriptive message on any failure
+     */
+    public static String testConnection(String serverUrl, String owner, String token)
+            throws IOException {
+
+        String url = buildPackagesUrl(serverUrl, owner);
+
+        Request request = new Request.Builder()
+                .url(url)
+                .get()
+                .header("Authorization", "token " + token)
+                .header("Accept", "application/json")
+                .build();
+
+        LOGGER.fine("GET " + url);
+        try (Response response = CLIENT.newCall(request).execute()) {
+            if (response.code() == 401 || response.code() == 403) {
+                throw new IOException(
+                        "Authentication failed (HTTP " + response.code()
+                        + "). Check your API token permissions.");
+            }
+            if (response.code() == 404) {
+                throw new IOException(
+                        "Owner '" + owner + "' not found (HTTP 404). "
+                        + "Verify the owner name and that the token has access.");
+            }
+            if (!response.isSuccessful()) {
+                okhttp3.ResponseBody respBody = response.body();
+                String body = respBody != null ? respBody.string() : "";
+                throw new IOException(
+                        "HTTP " + response.code() + " — " + body);
+            }
+
+            okhttp3.ResponseBody respBody = response.body();
+            String body = respBody != null ? respBody.string() : "[]";
+            int count = parseFileList(body).size();
+
+            return "Connected successfully to " + serverUrl
+                    + " (owner '" + owner + "' has " + count + " package"
+                    + (count == 1 ? "" : "s") + ")";
+        }
+    }
+
     // ---- internal helpers -----------------------------------------------
 
     /**
@@ -280,7 +335,7 @@ public final class GiteaClient {
                                    String packageName, String version,
                                    String filePath) {
         return buildBaseUrl(serverUrl, owner, packageName, version)
-                + "/" + filePath;
+                + "/" + urlEncode(filePath);
     }
 
     /**
@@ -289,13 +344,28 @@ public final class GiteaClient {
      */
     private static String buildBaseUrl(String serverUrl, String owner,
                                        String packageName, String version) {
-        String base = serverUrl.endsWith("/")
-                ? serverUrl.substring(0, serverUrl.length() - 1)
-                : serverUrl;
-        return base + "/api/packages/"
+        return buildServerBase(serverUrl) + "/api/packages/"
                 + urlEncode(owner) + "/generic/"
                 + urlEncode(packageName) + "/"
                 + urlEncode(version);
+    }
+
+    /**
+     * Builds the URL for listing packages owned by an owner.
+     * <pre>/api/v1/packages/{owner}</pre>
+     */
+    private static String buildPackagesUrl(String serverUrl, String owner) {
+        return buildServerBase(serverUrl) + "/api/v1/packages/"
+                + urlEncode(owner);
+    }
+
+    /**
+     * Strips the trailing slash from the server URL.
+     */
+    private static String buildServerBase(String serverUrl) {
+        return serverUrl.endsWith("/")
+                ? serverUrl.substring(0, serverUrl.length() - 1)
+                : serverUrl;
     }
 
     /**

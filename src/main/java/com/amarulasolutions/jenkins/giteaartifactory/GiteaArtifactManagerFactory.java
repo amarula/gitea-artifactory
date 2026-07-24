@@ -15,6 +15,8 @@
  */
 package com.amarulasolutions.jenkins.giteaartifactory;
 
+import com.cloudbees.plugins.credentials.CredentialsMatchers;
+import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
 import hudson.Extension;
 import hudson.model.Run;
@@ -33,6 +35,7 @@ import org.kohsuke.stapler.verb.POST;
 
 import javax.servlet.ServletException;
 import java.io.IOException;
+import java.util.Collections;
 
 /**
  * Global configuration and factory for the Gitea Artifact Manager.
@@ -133,6 +136,53 @@ public class GiteaArtifactManagerFactory extends ArtifactManagerFactory {
                 return FormValidation.error(Messages.GiteaArtifactManagerFactory_OwnerRequired());
             }
             return FormValidation.ok();
+        }
+
+        /**
+         * Tests connectivity to the Gitea instance using the configured
+         * server URL, owner, and API token credentials.
+         */
+        @POST
+        public FormValidation doTestConnection(
+                @QueryParameter String serverUrl,
+                @QueryParameter String owner,
+                @QueryParameter String credentialsId) {
+            if (serverUrl == null || serverUrl.trim().isEmpty()) {
+                return FormValidation.error(Messages.GiteaArtifactManagerFactory_ServerUrlRequired());
+            }
+            if (owner == null || owner.trim().isEmpty()) {
+                return FormValidation.error(Messages.GiteaArtifactManagerFactory_OwnerRequired());
+            }
+            if (credentialsId == null || credentialsId.trim().isEmpty()) {
+                return FormValidation.error(
+                        "API token credential is required to test the connection.");
+            }
+
+            // Resolve the token
+            StringCredentials credential = CredentialsMatchers.firstOrNull(
+                    CredentialsProvider.lookupCredentials(
+                            StringCredentials.class,
+                            Jenkins.get(),
+                            ACL.SYSTEM,
+                            Collections.emptyList()
+                    ),
+                    CredentialsMatchers.withId(credentialsId)
+            );
+
+            if (credential == null) {
+                return FormValidation.error(
+                        "Could not find credentials with ID '" + credentialsId + "'.");
+            }
+
+            String token = credential.getSecret().getPlainText();
+
+            try {
+                String message = GiteaClient.testConnection(
+                        serverUrl.trim(), owner.trim(), token);
+                return FormValidation.ok(message);
+            } catch (IOException e) {
+                return FormValidation.error(e, "Connection failed: " + e.getMessage());
+            }
         }
     }
 }
