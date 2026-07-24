@@ -1,0 +1,5 @@
+<?jelly escape-by-default='true'?>
+<div>
+    Store build artifacts and stashes in the Gitea Generic Package Registry
+    instead of the Jenkins controller's local filesystem.
+</div>
