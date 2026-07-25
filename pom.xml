@@ -12,7 +12,7 @@
     </parent>
 
     <groupId>com.amarulasolutions.jenkins</groupId>
-    <artifactId>gitea-artifactory</artifactId>
+    <artifactId>gitea-artifact-manager</artifactId>
     <version>${changelist}</version>
     <packaging>hpi</packaging>
 
@@ -22,7 +22,7 @@
         backend for storing build artifacts and stashes, replacing the default
         local file-system storage.
     </description>
-    <url>https://github.com/amarulasolutions/gitea-artifactory-plugin</url>
+    <url>https://github.com/amarulasolutions/gitea-artifact-manager-plugin</url>
 
     <licenses>
         <license>
